@@ -20,6 +20,7 @@ if (!defined('ABSPATH')) { exit; }
  *                     horoscopul (v3.58.0: pornit/oprit, săptămânal/zilnic, ziua, titlul)
  *                     și coperta lui (v3.59.0: `horoscope_image`, poza ca base64)
  *   hz/v1/costs    -> cheltuiala AI pe zi, defalcata pe modul si pe model
+ *   hz/v1/fillimages -> pune poza pe articole după ID, doar unde lipsește (regula de aur)
  *   hz/v1/reimage  -> reface pozele articolelor deja publicate dintr-un lot (alt stil/sursa)
  *   hz/v1/upgrade  -> v3.53.0: actualizeaza pluginul ACUM din repo-ul GitHub (nu mai
  *                     astepti auto-update-ul WP, care verifica doar de 2 ori pe zi)
@@ -40,7 +41,7 @@ class HZ_Remote {
     }
 
     public function register() {
-        $routes = array('info', 'enqueue', 'status', 'control', 'settings', 'rewrite', 'golinks', 'trash', 'costs', 'reimage', 'upgrade', 'category', 'media', 'export', 'import', 'retitle', 'newsources');
+        $routes = array('info', 'enqueue', 'status', 'control', 'settings', 'rewrite', 'golinks', 'trash', 'costs', 'reimage', 'fillimages', 'upgrade', 'category', 'media', 'export', 'import', 'retitle', 'newsources');
         foreach ($routes as $route) {
             register_rest_route('hz/v1', '/' . $route, array(
                 'methods'             => 'POST',
@@ -153,6 +154,22 @@ class HZ_Remote {
             'mode'   => isset($data['mode']) ? sanitize_key((string) $data['mode']) : '',
         ));
 
+        return array_merge(array('ok' => true), $res);
+    }
+
+    /** Poza lipsă pe articole după ID: { ids:[..], source, style, model, max } (v3.62.1). */
+    public function handle_fillimages(WP_REST_Request $req) {
+        $data = $this->auth($req);
+        if ($data instanceof WP_REST_Response) { return $data; }
+        $ids = isset($data['ids']) && is_array($data['ids']) ? array_slice(array_map('intval', $data['ids']), 0, 20) : array();
+        if (empty($ids)) { return new WP_REST_Response(array('error' => 'no_ids'), 400); }
+        $bulk = new HZ_Bulk();
+        $res = $bulk->fill_images_by_ids($ids, array(
+            'source' => isset($data['source']) ? sanitize_key((string) $data['source']) : 'ai',
+            'style'  => isset($data['style']) ? (string) $data['style'] : '',
+            'model'  => isset($data['model']) ? (string) $data['model'] : '',
+            'max'    => isset($data['max']) ? (int) $data['max'] : 2,
+        ));
         return array_merge(array('ok' => true), $res);
     }
 
