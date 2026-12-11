@@ -161,6 +161,9 @@ class HZ_Remote {
     public function handle_fillimages(WP_REST_Request $req) {
         $data = $this->auth($req);
         if ($data instanceof WP_REST_Response) { return $data; }
+        if (!empty($data['probe']) && class_exists('HZ_ImageGen')) {
+            return array_merge(array('ok' => true, 'plugin_version' => HZ_VERSION), HZ_ImageGen::probe(isset($data['timeout']) ? (int) $data['timeout'] : 90));
+        }
         $ids = isset($data['ids']) && is_array($data['ids']) ? array_slice(array_map('intval', $data['ids']), 0, 20) : array();
         if (empty($ids)) { return new WP_REST_Response(array('error' => 'no_ids'), 400); }
         $bulk = new HZ_Bulk();

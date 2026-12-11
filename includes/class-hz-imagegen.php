@@ -280,6 +280,33 @@ class HZ_ImageGen {
     }
 
     /**
+     * v3.62.2: test de diagnostic — o cerere de generare cu aceeași cheie / același server ca
+     * sideload(), dar FĂRĂ să salveze nimic, cu timeout scurt. Întoarce ce a răspuns generatorul
+     * (cod HTTP, mesajul de eroare, secundele) ca să se vadă de ce nu ies pozele.
+     */
+    public static function probe($timeout = 90) {
+        $out = array('ok' => false, 'http' => 0, 'seconds' => 0, 'error' => '', 'server' => '', 'model' => self::model(), 'size' => self::size());
+        if (!self::has_key()) { $out['error'] = 'Cheia OpenAI nu e configurată pentru generarea de imagini.'; return $out; }
+        $key    = CW_API::openai_key_for('imagini');
+        $direct = trim((string) get_option('cw_openai_key_images', '')) !== '';
+        $url    = ($direct || !class_exists('CW_API')) ? self::ENDPOINT : CW_API::openai_url('images/generations');
+        $out['server'] = (string) wp_parse_url($url, PHP_URL_HOST);
+        $t0 = microtime(true);
+        $resp = wp_remote_post($url, array(
+            'headers' => array('Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $key),
+            'body'    => wp_json_encode(array('model' => self::model(), 'prompt' => 'A simple blue circle on a white background', 'size' => self::size(), 'quality' => 'low', 'n' => 1)),
+            'timeout' => max(10, min(100, (int) $timeout)),
+        ));
+        $out['seconds'] = round(microtime(true) - $t0, 1);
+        if (is_wp_error($resp)) { $out['error'] = $resp->get_error_message(); return $out; }
+        $out['http'] = (int) wp_remote_retrieve_response_code($resp);
+        $body = json_decode(wp_remote_retrieve_body($resp), true);
+        if ($out['http'] === 200 && is_array($body) && !empty($body['data'][0])) { $out['ok'] = true; return $out; }
+        $out['error'] = mb_substr(is_array($body) && isset($body['error']['message']) ? (string) $body['error']['message'] : trim(wp_strip_all_tags((string) wp_remote_retrieve_body($resp))), 0, 400);
+        return $out;
+    }
+
+    /**
      * Converteste PNG-ul primit de la OpenAI in formatul de salvare, INAINTE de
      * sideload — asa ies usoare si miniaturile, nu doar originalul. Daca editorul
      * de imagini lipseste sau da eroare, ramanem pe PNG: poza conteaza mai mult
