@@ -1491,7 +1491,13 @@ class HZ_Bulk {
                     $out['note'] = $att->get_error_message();
                     $m = strtolower($out['note']);
                     // Credit/cota OpenAI epuizata -> blocat azi (coada asteapta), ca la Magnific.
-                    if (strpos($m, 'quota') !== false || strpos($m, 'credit') !== false || strpos($m, 'billing') !== false) {
+                    // v3.62.1: și refuzurile trecătoare (cont fără drept de generare acum, limită de
+                    // cereri, „reset after N min", 429/503) — articolul NU se mai publică fără poză,
+                    // textul rămâne salvat și se reia la tick-ul următor.
+                    $transient = (strpos($m, 'entitled') !== false || strpos($m, 'rate limit') !== false || strpos($m, 'ratelimit') !== false
+                        || strpos($m, 'reset after') !== false || strpos($m, '429') !== false || strpos($m, 'too many requests') !== false
+                        || strpos($m, 'overloaded') !== false || strpos($m, 'timed out') !== false);
+                    if ($transient || strpos($m, 'quota') !== false || strpos($m, 'credit') !== false || strpos($m, 'billing') !== false) {
                         $out['blocked'] = true;
                         break;
                     }
@@ -1605,6 +1611,44 @@ class HZ_Bulk {
         if (!preg_match('/\d+/', (string) $r['text'], $m)) { return -1; }
         $k = (int) $m[0];
         return ($k >= 1 && $k <= $n) ? $k - 1 : -1;
+    }
+
+    /**
+     * v3.62.1: pune poza reprezentativă pe articole după ID, DOAR unde lipsește
+     * (nu atinge cele cu poză), cu regula de aur (link spre alt site / advertorial = sărit).
+     * Nu depinde de coada lotului. Se apelează repetat cu o listă mică de ID-uri.
+     * @return array ['filled','failed','skipped_has_image','skipped_golden','skipped_missing','blocked','results']
+     */
+    public function fill_images_by_ids($ids, $opts = array()) {
+        $out = array('filled' => 0, 'failed' => 0, 'skipped_has_image' => 0, 'skipped_golden' => 0,
+                     'skipped_missing' => 0, 'blocked' => false, 'note' => '', 'results' => array());
+        $source = isset($opts['source']) && in_array($opts['source'], array('magnific', 'ai'), true) ? $opts['source'] : 'ai';
+        $style  = isset($opts['style']) ? mb_substr(trim((string) $opts['style']), 0, 500) : '';
+        $model  = isset($opts['model']) && $opts['model'] !== '' ? (string) $opts['model'] : (string) get_option('cw_default_model', '');
+        $max    = isset($opts['max']) ? max(1, min(5, (int) $opts['max'])) : 2;
+        if (function_exists('set_time_limit')) { @set_time_limit(300); }
+        $start = time();
+        foreach ((array) $ids as $pid) {
+            $pid = (int) $pid;
+            if ($out['filled'] + $out['failed'] >= $max || (time() - $start) >= 90) { break; }
+            $post = $pid > 0 ? get_post($pid) : null;
+            if (!$post || $post->post_type !== 'post' || $post->post_status === 'trash') { $out['skipped_missing']++; $out['results'][$pid] = 'missing'; continue; }
+            if (has_post_thumbnail($pid)) { $out['skipped_has_image']++; $out['results'][$pid] = 'has_image'; continue; }
+            if (class_exists('HZ_Retitle') && HZ_Retitle::golden($pid) !== '') { $out['skipped_golden']++; $out['results'][$pid] = 'golden'; continue; }
+            $img = $this->fetch_images((string) $post->post_title, $model, 1, $source, $style);
+            if (empty($img['ids'])) {
+                $out['failed']++;
+                $out['note'] = $img['note'];
+                $out['results'][$pid] = 'failed';
+                if (!empty($img['blocked'])) { $out['blocked'] = true; break; }
+                continue;
+            }
+            set_post_thumbnail($pid, (int) $img['ids'][0]);
+            wp_update_post(array('ID' => (int) $img['ids'][0], 'post_parent' => $pid));
+            $out['filled']++;
+            $out['results'][$pid] = 'ok';
+        }
+        return $out;
     }
 
     /**
