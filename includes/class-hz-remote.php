@@ -164,8 +164,17 @@ class HZ_Remote {
         if (!empty($data['probe']) && class_exists('HZ_ImageGen')) {
             return array_merge(array('ok' => true, 'plugin_version' => HZ_VERSION), HZ_ImageGen::probe(isset($data['timeout']) ? (int) $data['timeout'] : 90));
         }
-        $ids = isset($data['ids']) && is_array($data['ids']) ? array_slice(array_map('intval', $data['ids']), 0, 20) : array();
-        if (empty($ids)) { return new WP_REST_Response(array('error' => 'no_ids'), 400); }
+        $ids = isset($data['ids']) && is_array($data['ids']) ? array_slice(array_map('intval', $data['ids']), 0, 200) : array();
+        if (empty($ids) && empty($data['status'])) { return new WP_REST_Response(array('error' => 'no_ids'), 400); }
+        if (!empty($data['async'])) {
+            $bulk = new HZ_Bulk();
+            return array_merge(array('ok' => true), $bulk->fill_enqueue($ids, array(
+                'source' => isset($data['source']) ? sanitize_key((string) $data['source']) : 'ai',
+                'style'  => isset($data['style']) ? (string) $data['style'] : '',
+                'model'  => isset($data['model']) ? (string) $data['model'] : '',
+            )), array('status' => $bulk->fill_status()));
+        }
+        if (!empty($data['status'])) { $bulk = new HZ_Bulk(); return array('ok' => true, 'status' => $bulk->fill_status()); }
         $bulk = new HZ_Bulk();
         $res = $bulk->fill_images_by_ids($ids, array(
             'source' => isset($data['source']) ? sanitize_key((string) $data['source']) : 'ai',

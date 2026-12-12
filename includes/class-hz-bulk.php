@@ -14,6 +14,9 @@ if (!defined('ABSPATH')) { exit; }
 class HZ_Bulk {
 
     const HOOK = 'hz_bulk_process';
+    const FILL_HOOK = 'hz_fill_images_tick'; // v3.62.3: poze lipsă în fundal (fără limita de 120 s a cererii)
+    const FILL_OPT  = 'hz_fill_images_q',
+          FILL_GAP  = 60; // secunde între două poze
     const LOCK = 'hz_bulk_lock';
     /* v3.53.2: de câte ori lăsăm un articol să-și OMOARE rularea (timeout / memorie pe
      * server, worker ucis) înainte să-l marcăm „eroare" și să trecem mai departe.
@@ -25,6 +28,7 @@ class HZ_Bulk {
 
     public function init() {
         add_action(self::HOOK, array($this, 'process_tick'));
+        add_action(self::FILL_HOOK, array($this, 'fill_tick'));
         // v3.8.3: watchdog care se auto-vindecă - curăță o rulare moartă (lock rămas)
         // și repornește coada SINGUR, fără „Deblochează" manual.
         add_filter('cron_schedules', array($this, 'cron_intervals'));
@@ -1611,6 +1615,62 @@ class HZ_Bulk {
         if (!preg_match('/\d+/', (string) $r['text'], $m)) { return -1; }
         $k = (int) $m[0];
         return ($k >= 1 && $k <= $n) ? $k - 1 : -1;
+    }
+
+    /**
+     * v3.62.3: pune articole la coada „poze lipsă", care rulează în fundal (wp-cron): UNA pe tick,
+     * cu pauză între ele — ca loturile obișnuite, fără cererea REST care expira la ~120 s.
+     * @return array ['queued','total']
+     */
+    public function fill_enqueue($ids, $opts = array()) {
+        $q = get_option(self::FILL_OPT, array());
+        if (!is_array($q) || !isset($q['ids'])) { $q = array('ids' => array(), 'opts' => array(), 'log' => array()); }
+        $q['opts'] = array(
+            'source' => isset($opts['source']) && in_array($opts['source'], array('magnific', 'ai'), true) ? $opts['source'] : 'ai',
+            'style'  => isset($opts['style']) ? mb_substr(trim((string) $opts['style']), 0, 500) : '',
+            'model'  => isset($opts['model']) ? (string) $opts['model'] : '',
+        );
+        $add = 0;
+        foreach ((array) $ids as $pid) {
+            $pid = (int) $pid;
+            if ($pid > 0 && !in_array($pid, $q['ids'], true)) { $q['ids'][] = $pid; $add++; }
+        }
+        update_option(self::FILL_OPT, $q, 'no');
+        if (!wp_next_scheduled(self::FILL_HOOK) && !empty($q['ids'])) {
+            wp_schedule_single_event(time() + 5, self::FILL_HOOK);
+        }
+        return array('queued' => $add, 'total' => count($q['ids']));
+    }
+
+    /** Starea cozii de poze lipsă (pentru app). */
+    public function fill_status() {
+        $q = get_option(self::FILL_OPT, array());
+        if (!is_array($q)) { $q = array(); }
+        return array('left' => isset($q['ids']) ? count($q['ids']) : 0, 'log' => isset($q['log']) ? $q['log'] : array(),
+                     'next' => (int) wp_next_scheduled(self::FILL_HOOK));
+    }
+
+    /** Un tick: o singură poză, apoi se reprogramează după FILL_GAP secunde. */
+    public function fill_tick() {
+        $q = get_option(self::FILL_OPT, array());
+        if (!is_array($q) || empty($q['ids'])) { return; }
+        if (get_transient('hz_fill_lock')) { wp_schedule_single_event(time() + 60, self::FILL_HOOK); return; }
+        set_transient('hz_fill_lock', 1, 300);
+        $pid = (int) array_shift($q['ids']);
+        update_option(self::FILL_OPT, $q, 'no'); // scoasă înainte: un tick mort nu o reia la nesfârșit
+        $res = $this->fill_images_by_ids(array($pid), $q['opts'] + array('max' => 1));
+        $r = isset($res['results'][$pid]) ? $res['results'][$pid] : 'failed';
+        $q = get_option(self::FILL_OPT, $q);
+        $log = isset($q['log']) && is_array($q['log']) ? $q['log'] : array();
+        $log[$pid] = $r . ($r === 'failed' && !empty($res['note']) ? ': ' . mb_substr($res['note'], 0, 120) : '');
+        $q['log'] = array_slice($log, -200, 200, true);
+        // eșec temporar (nu „blocked"): o singură reîncercare la sfârșitul cozii
+        if ($r === 'failed' && empty($q['retried'][$pid])) { $q['ids'][] = $pid; $q['retried'][$pid] = 1; }
+        update_option(self::FILL_OPT, $q, 'no');
+        delete_transient('hz_fill_lock');
+        if (!empty($q['ids'])) {
+            wp_schedule_single_event(time() + (!empty($res['blocked']) ? 600 : self::FILL_GAP), self::FILL_HOOK);
+        }
     }
 
     /**
