@@ -1693,7 +1693,10 @@ class HZ_Bulk {
             if ($out['filled'] + $out['failed'] >= $max || (time() - $start) >= 90) { break; }
             $post = $pid > 0 ? get_post($pid) : null;
             if (!$post || $post->post_type !== 'post' || $post->post_status === 'trash') { $out['skipped_missing']++; $out['results'][$pid] = 'missing'; continue; }
-            if (has_post_thumbnail($pid)) { $out['skipped_has_image']++; $out['results'][$pid] = 'has_image'; continue; }
+            // v3.62.4: „are poză" = poza reprezentativă există în Media. Un `_thumbnail_id` către un atașament șters
+            // (poză ștearsă) nu mai e poză: articolul se completează, iar set_post_thumbnail înlocuiește ID-ul orfan.
+            $tid = (int) get_post_thumbnail_id($pid);
+            if ($tid > 0 && wp_attachment_is_image($tid)) { $out['skipped_has_image']++; $out['results'][$pid] = 'has_image'; continue; }
             if (class_exists('HZ_Retitle') && HZ_Retitle::golden($pid) !== '') { $out['skipped_golden']++; $out['results'][$pid] = 'golden'; continue; }
             $img = $this->fetch_images((string) $post->post_title, $model, 1, $source, $style);
             if (empty($img['ids'])) {
