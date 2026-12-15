@@ -1629,6 +1629,7 @@ class HZ_Bulk {
             'source' => isset($opts['source']) && in_array($opts['source'], array('magnific', 'ai'), true) ? $opts['source'] : 'ai',
             'style'  => isset($opts['style']) ? mb_substr(trim((string) $opts['style']), 0, 500) : '',
             'model'  => isset($opts['model']) ? (string) $opts['model'] : '',
+            'replace' => !empty($opts['replace']),
         );
         $add = 0;
         foreach ((array) $ids as $pid) {
@@ -1696,7 +1697,12 @@ class HZ_Bulk {
             // v3.62.4: „are poză" = poza reprezentativă există în Media. Un `_thumbnail_id` către un atașament șters
             // (poză ștearsă) nu mai e poză: articolul se completează, iar set_post_thumbnail înlocuiește ID-ul orfan.
             $tid = (int) get_post_thumbnail_id($pid);
-            if ($tid > 0 && wp_attachment_is_image($tid)) { $out['skipped_has_image']++; $out['results'][$pid] = 'has_image'; continue; }
+            if ($tid > 0 && wp_attachment_is_image($tid)) {
+                // v3.62.5: `replace` = refă poza reprezentativă, DOAR dacă a fost generată AI de plugin (`_hz_imagegen`);
+                // o poză urcată / de stock / făcută de om nu se înlocuiește niciodată. Atașamentul vechi rămâne în Media.
+                if (empty($opts['replace'])) { $out['skipped_has_image']++; $out['results'][$pid] = 'has_image'; continue; }
+                if (!get_post_meta($tid, '_hz_imagegen', true)) { $out['skipped_has_image']++; $out['results'][$pid] = 'not_ai'; continue; }
+            }
             if (class_exists('HZ_Retitle') && HZ_Retitle::golden($pid) !== '') { $out['skipped_golden']++; $out['results'][$pid] = 'golden'; continue; }
             $img = $this->fetch_images((string) $post->post_title, $model, 1, $source, $style);
             if (empty($img['ids'])) {
