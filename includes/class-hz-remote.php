@@ -172,6 +172,7 @@ class HZ_Remote {
                 'source' => isset($data['source']) ? sanitize_key((string) $data['source']) : 'ai',
                 'style'  => isset($data['style']) ? (string) $data['style'] : '',
                 'model'  => isset($data['model']) ? (string) $data['model'] : '',
+                'replace' => !empty($data['replace']),
             )), array('status' => $bulk->fill_status()));
         }
         if (!empty($data['status'])) { $bulk = new HZ_Bulk(); return array('ok' => true, 'status' => $bulk->fill_status()); }
@@ -181,6 +182,7 @@ class HZ_Remote {
             'style'  => isset($data['style']) ? (string) $data['style'] : '',
             'model'  => isset($data['model']) ? (string) $data['model'] : '',
             'max'    => isset($data['max']) ? (int) $data['max'] : 2,
+            'replace' => !empty($data['replace']),
         ));
         return array_merge(array('ok' => true), $res);
     }
