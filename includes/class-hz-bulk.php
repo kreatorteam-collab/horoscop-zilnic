@@ -1435,6 +1435,34 @@ class HZ_Bulk {
      * minuscul. Returnează array('ids', 'note', 'cost'); folosit și la generare, și
      * la completarea ulterioară a articolelor rămase fără poză.
      */
+    /**
+     * v3.63.0: descrierea scenei pentru poza AI, aleasă din titlu (o propoziție în engleză).
+     * @return array('text' => string, 'cost' => float)
+     */
+    private function image_scene($title, $model, $style = '') {
+        $prompt = "You are the photo editor of a Romanian online magazine. Describe ONE realistic photograph to illustrate the article title below.\n"
+                . "The photo must show exactly what the title is about: the specific object, plant, animal, problem or result it names, in its visible state "
+                . "(for a problem, show the problem itself clearly - e.g. droplets of condensation on the inside of a window, a yellowing ficus leaf, a cracked plaster wall). "
+                . "Setting: an ordinary, lived-in Romanian / Central-European home, garden, kitchen or workshop, as fits the title.\n"
+                . "Write one English sentence of 20 to 45 words: main subject and its visible details, setting, camera angle and distance (close-up when the subject is small).\n"
+                . "Prefer no people; if an action is essential, show only hands. No recognizable faces, no text, signs, labels, screens, brands, logos, names or numbers.\n"
+                . ($style !== '' ? 'Visual look requested for the whole batch (use it for lighting / mood only; ignore any subject in it that does not fit the title): ' . mb_substr($style, 0, 300) . "\n" : '')
+                . "Output only the sentence.\n"
+                . 'Title: ' . $title;
+        $r = CW_Usage::with_context('imagini', function () use ($model, $prompt) {
+            return CW_API::no_web(function () use ($model, $prompt) {
+                return CW_API::generate($model, $prompt, 220);
+            });
+        });
+        if (is_wp_error($r)) { return array('text' => '', 'cost' => 0.0); }
+        $t = trim(preg_replace('/\s+/u', ' ', (string) $r['text']));
+        $t = trim($t, " \t\"'`*");
+        $t = preg_replace('/^(?:scene|photo|description)\s*:\s*/iu', '', $t);
+        $t = mb_substr($t, 0, 600);
+        if (!HZ_ImageGen::is_scene($t)) { $t = ''; }
+        return array('text' => $t, 'cost' => (float) $r['cost']);
+    }
+
     private function fetch_images($title, $model, $limit, $source = '', $style = '') {
         // `blocked` = n-avem DE UNDE lua poze (cotă/credite/cheie), spre deosebire de
         // „am căutat și n-am găsit". Doar primul caz oprește publicarea articolului.
@@ -1486,6 +1514,15 @@ class HZ_Bulk {
         }
         if (empty($queries)) { $queries[] = $title; }
         $query = $queries[0];
+
+        // v3.63.0: pentru pozele AI, modelul descrie SCENA din titlu (ce trebuie să se vadă
+        // exact: obiectul, problema sau rezultatul din titlu), nu doar 2-4 cuvinte de stock.
+        // Stilul lotului intră doar ca indiciu de aspect. Eșec = rămân cuvintele de mai sus.
+        if ($ai) {
+            $scene = $this->image_scene($title, $model, $style);
+            $out['cost'] += $scene['cost'];
+            if ($scene['text'] !== '') { $query = $scene['text']; }
+        }
 
         // --- Sursa AI: generam $limit imagini din cuvintele cheie ---
         if ($ai) {
