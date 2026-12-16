@@ -185,9 +185,10 @@ class HZ_ImageGen {
     }
 
     /** v3.63.0: cerințele de realism, la fiecare poză generată. */
-    const REALISM = 'Shot on a full-frame camera with a 35mm lens, natural daylight, true-to-life colours, '
-        . 'realistic materials and textures with small everyday imperfections (dust, wear, uneven surfaces), '
-        . 'an ordinary lived-in place rather than a staged showroom, shallow depth of field, high detail. '
+    const REALISM = 'Shot on a full-frame camera with a 35mm lens, soft natural daylight, bright and airy, true-to-life colours, '
+        . 'realistic materials and textures, shallow depth of field, high detail. '
+        . 'The surroundings are modern, clean, tidy and well kept (recently renovated home, contemporary furniture, new fixtures and appliances, '
+        . 'or a neat, well-tended garden), like a photo in a modern home and garden magazine - never old, worn, dirty, cluttered, shabby or dated. '
         . 'Not CGI, not a 3D render, not an illustration, no oversaturation, no HDR glow, no plastic or waxy look, '
         . 'correct anatomy if hands or people appear. No text, no watermark, no logos, no collage.';
 
