@@ -185,10 +185,16 @@ class HZ_ImageGen {
     }
 
     /** v3.63.0: cerințele de realism, la fiecare poză generată. */
+    /**
+     * v3.63.0 / 3.63.2: cerințele de realism, la fiecare poză generată, pe orice site (regula generală
+     * a userului, 16.12.2026): fotografie reală, iar tot ce e în cadru arată modern, curat și îngrijit
+     * — niciodată vechi, uzat sau murdar. Locul (casă, grădină, bucătărie, mașină, salon, birou…) îl
+     * alege descrierea scenei, după titlu.
+     */
     const REALISM = 'Shot on a full-frame camera with a 35mm lens, soft natural daylight, bright and airy, true-to-life colours, '
         . 'realistic materials and textures, shallow depth of field, high detail. '
-        . 'The surroundings are modern, clean, tidy and well kept (recently renovated home, contemporary furniture, new fixtures and appliances, '
-        . 'or a neat, well-tended garden), like a photo in a modern home and garden magazine - never old, worn, dirty, cluttered, shabby or dated. '
+        . 'Everything in the frame looks modern, clean, tidy and well kept (new or recently renovated places, contemporary furniture, '
+        . 'new objects and equipment, well-tended gardens), like a photo in a modern lifestyle magazine - never old, worn, dirty, cluttered, shabby or dated. '
         . 'Not CGI, not a 3D render, not an illustration, no oversaturation, no HDR glow, no plastic or waxy look, '
         . 'correct anatomy if hands or people appear. No text, no watermark, no logos, no collage.';
 
