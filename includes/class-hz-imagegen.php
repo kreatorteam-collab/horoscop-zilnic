@@ -159,16 +159,41 @@ class HZ_ImageGen {
         if ($kw === '') { $kw = 'a relevant scene'; }
         $style = trim((string) $style);
         if ($style === '') { $style = self::style(); }
+        $people = self::people_rule();
+
+        // v3.63.0: scena descrisă de model din titlu (o propoziție întreagă, nu 2-4 cuvinte de
+        // stock) e SUBIECTUL; stilul lotului / al site-ului dă doar aspectul (lumină, culori,
+        // unghi). Înainte, un stil cu subiect în el („grădină, flori…") muta toate pozele
+        // lotului pe grădină, indiferent de titlu.
+        if (self::is_scene($kw)) {
+            $p = 'Photorealistic photograph, indistinguishable from a real photo: ' . rtrim($kw, '. ') . '.';
+            if ($style !== '') {
+                $p .= ' Look and lighting only (keep the subject described above, do not add other subjects): ' . rtrim($style, '. ') . '.';
+            }
+            if ($people !== '') { $p .= ' ' . $people; }
+            if (HZ_Discover::enabled()) { $p .= ' Wide landscape framing with the main subject centered and some space above and below it.'; }
+            return $p . ' ' . self::REALISM;
+        }
 
         $p = 'A realistic editorial photograph about ' . $kw . '.';
         if ($style !== '') { $p .= ' Style: ' . $style . '.'; }
-        $people = self::people_rule();
         if ($people !== '') { $p .= ' ' . $people; }
         // v3.56.0: poza se decupează la 16:9 pentru Google Discover (HZ_Discover) - cerem
         // subiectul pe centru, ca decupajul de sus-jos să nu-l taie.
         if (HZ_Discover::enabled()) { $p .= ' Wide landscape framing with the main subject centered and some space above and below it.'; }
-        return $p . ' Natural lighting, candid documentary style, shot on 50mm, shallow depth '
-                  . 'of field, high detail, no text, no watermark, no logos, no collage.';
+        return $p . ' ' . self::REALISM;
+    }
+
+    /** v3.63.0: cerințele de realism, la fiecare poză generată. */
+    const REALISM = 'Shot on a full-frame camera with a 35mm lens, natural daylight, true-to-life colours, '
+        . 'realistic materials and textures with small everyday imperfections (dust, wear, uneven surfaces), '
+        . 'an ordinary lived-in place rather than a staged showroom, shallow depth of field, high detail. '
+        . 'Not CGI, not a 3D render, not an illustration, no oversaturation, no HDR glow, no plastic or waxy look, '
+        . 'correct anatomy if hands or people appear. No text, no watermark, no logos, no collage.';
+
+    /** O descriere de scenă (propoziție) față de câteva cuvinte-cheie de stock. */
+    public static function is_scene($kw) {
+        return count(preg_split('/\s+/u', trim((string) $kw), -1, PREG_SPLIT_NO_EMPTY)) >= 9;
     }
 
     /**
