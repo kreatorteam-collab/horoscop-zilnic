@@ -1443,7 +1443,7 @@ class HZ_Bulk {
         $prompt = "You are the photo editor of a Romanian online magazine. Describe ONE realistic photograph to illustrate the article title below.\n"
                 . "The photo must show exactly what the title is about: the specific object, plant, animal, problem or result it names, in its visible state "
                 . "(for a problem, show the problem itself clearly - e.g. droplets of condensation on the inside of a window, a yellowing ficus leaf, a cracked plaster wall). "
-                . "Setting: an ordinary, lived-in Romanian / Central-European home, garden, kitchen or workshop, as fits the title.\n"
+                . "Setting: a modern, clean, well-kept home or garden (recently renovated, contemporary furniture, new appliances and fixtures, bright and tidy), as fits the title - never old, worn, dirty, cluttered or dated. Only the problem named in the title may look wrong; everything around it looks new and cared for.\n"
                 . "Write one English sentence of 20 to 45 words: main subject and its visible details, setting, camera angle and distance (close-up when the subject is small).\n"
                 . "Prefer no people; if an action is essential, show only hands. No recognizable faces, no text, signs, labels, screens, brands, logos, names or numbers.\n"
                 . ($style !== '' ? 'Visual look requested for the whole batch (use it for lighting / mood only; ignore any subject in it that does not fit the title): ' . mb_substr($style, 0, 300) . "\n" : '')
