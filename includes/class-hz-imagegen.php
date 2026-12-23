@@ -235,35 +235,24 @@ class HZ_ImageGen {
         if (!self::has_key()) {
             return new WP_Error('hzig_key', 'Cheia OpenAI nu e configurată pentru generarea de imagini.');
         }
-        $key    = CW_API::openai_key_for('imagini');
         // $full_prompt (v3.50.4, modulul Știri): promptul complet, fără șablonul foto de mai jos.
         $prompt = $full_prompt !== '' ? $full_prompt : self::build_prompt($keywords, $style);
+        list($code, $body) = self::request($prompt);
 
-        $payload = array(
-            'model'   => self::model(),
-            'prompt'  => mb_substr($prompt, 0, 4000),
-            'size'    => self::size(),
-            'quality' => self::quality(),
-            'n'       => 1,
-        );
-
-        // v3.51.4: cu cheie dedicată pentru imagini, mergem la OpenAI direct (serverele
-        // compatibile, ex. api.ns.fm, pot să nu aibă generare de imagini); altfel prin
-        // serverul API configurat.
-        $direct = trim((string) get_option('cw_openai_key_images', '')) !== '';
-        $resp = wp_remote_post(($direct || !class_exists('CW_API')) ? self::ENDPOINT : CW_API::openai_url('images/generations'), array(
-            'headers' => array(
-                'Content-Type'  => 'application/json',
-                'Authorization' => 'Bearer ' . $key,
-            ),
-            'body'    => wp_json_encode($payload),
-            'timeout' => 180,
-        ));
-        if (is_wp_error($resp)) {
-            return new WP_Error('hzig_http', 'Generare imagine: ' . $resp->get_error_message());
+        // v3.63.3: filtrul de siguranță al generatorului (ContentPolicyViolation / moderation_blocked) refuza
+        // ~1/3 din poze pe 23.12.2026, chiar la titluri banale („Capitala Canadei: Ottawa", „Aperitive de
+        // Revelion"), iar articolul rămânea fără poză. Refuzul nu e trecător: reîncercăm O DATĂ cu un prompt
+        // sobru (fără „indistinguishable from a real photo", fără regula de etnie), apoi cu o compoziție
+        // doar din obiecte și loc, fără oameni. Ambele păstrează subiectul din titlu.
+        if ($full_prompt === '' && self::is_policy_refusal($code, $body)) {
+            foreach (array(false, true) as $no_people) {
+                list($code, $body) = self::request(self::safe_prompt($keywords, $style, $no_people));
+                if (!self::is_policy_refusal($code, $body)) { break; }
+            }
         }
-        $code = wp_remote_retrieve_response_code($resp);
-        $body = json_decode(wp_remote_retrieve_body($resp), true);
+        if ($code === -1) {
+            return new WP_Error('hzig_http', 'Generare imagine: ' . (string) $body);
+        }
         if ($code !== 200 || !is_array($body)) {
             $msg = is_array($body) && isset($body['error']['message']) ? $body['error']['message'] : ('HTTP ' . $code);
             // „insufficient_quota"/credit = anuntam la fel ca la scriere.
@@ -309,6 +298,65 @@ class HZ_ImageGen {
         update_post_meta($att_id, '_wp_attachment_image_alt', '');
         update_post_meta($att_id, '_hz_imagegen', 1);
         return (int) $att_id;
+    }
+
+    /**
+     * O cerere la generator (aceeași cheie / același server pentru toate încercările).
+     * Return array(cod HTTP, body decodat) sau array(-1, mesajul erorii de conexiune).
+     */
+    private static function request($prompt) {
+        $key = CW_API::openai_key_for('imagini');
+        $payload = array(
+            'model'   => self::model(),
+            'prompt'  => mb_substr($prompt, 0, 4000),
+            'size'    => self::size(),
+            'quality' => self::quality(),
+            'n'       => 1,
+        );
+
+        // v3.51.4: cu cheie dedicată pentru imagini, mergem la OpenAI direct (serverele
+        // compatibile, ex. api.ns.fm, pot să nu aibă generare de imagini); altfel prin
+        // serverul API configurat.
+        $direct = trim((string) get_option('cw_openai_key_images', '')) !== '';
+        $resp = wp_remote_post(($direct || !class_exists('CW_API')) ? self::ENDPOINT : CW_API::openai_url('images/generations'), array(
+            'headers' => array(
+                'Content-Type'  => 'application/json',
+                'Authorization' => 'Bearer ' . $key,
+            ),
+            'body'    => wp_json_encode($payload),
+            'timeout' => 180,
+        ));
+        if (is_wp_error($resp)) {
+            return array(-1, $resp->get_error_message());
+        }
+        return array((int) wp_remote_retrieve_response_code($resp), json_decode(wp_remote_retrieve_body($resp), true));
+    }
+
+    /** v3.63.3: refuzul filtrului de siguranță al generatorului (nu o eroare trecătoare). */
+    public static function is_policy_refusal($code, $body) {
+        if ((int) $code === 200 || (int) $code === -1) { return false; }
+        $err = is_array($body) && isset($body['error']) ? $body['error'] : array();
+        $txt = is_array($err) ? implode(' ', array_map('strval', array_filter($err, 'is_scalar'))) : (string) $err;
+        return (bool) preg_match('/content.?policy|moderation_blocked|safety system|safety_violation|rejected by the safety/i', $txt);
+    }
+
+    /**
+     * v3.63.3: promptul de rezervă după un refuz al filtrului de siguranță — același subiect, formulat
+     * sobru: fotografie editorială de revistă, fără „indistinguishable from a real photo" și fără regula
+     * de etnie; $no_people = doar obiecte și locul, fără persoane / părți ale corpului.
+     */
+    public static function safe_prompt($keywords, $style = '', $no_people = false) {
+        $kw = trim((string) $keywords);
+        if ($kw === '') { $kw = 'a relevant scene'; }
+        $style = trim((string) $style);
+        if ($style === '') { $style = self::style(); }
+        $p = 'A tasteful, family-friendly editorial magazine photograph illustrating this topic: ' . rtrim($kw, '. ') . '.';
+        if ($style !== '') { $p .= ' Look and lighting: ' . rtrim($style, '. ') . '.'; }
+        if ($no_people) {
+            $p .= ' Show only objects and the setting related to the topic, as a still life; no people and no body parts in the frame.';
+        }
+        if (HZ_Discover::enabled()) { $p .= ' Wide landscape framing with the main subject centered and some space above and below it.'; }
+        return $p . ' Natural daylight, true-to-life colours, modern, clean and tidy setting. No text, no watermark, no logos.';
     }
 
     /**
